@@ -1,56 +1,72 @@
-Use **Settings → Models** to choose where inference runs. Both providers need a model and chat template that support native tool calls for file and command tasks.
+# Models and Inference
 
-## Local model
+Agenthera communicates with models through an OpenAI compatible Chat Completions interface. It supports a managed `llama.cpp` runtime for local GGUF models and external compatible HTTP servers.
 
-1. Put a GGUF model in `models/` or browse to your model library.
-2. Select **Local · llama.cpp** and **Scan library**. Choose the model weights. If you use a vision model, choose its matching projector separately.
-3. Set **GPU layers** to `0` for CPU use. For GPU use, start with a model that fits your available memory.
-4. Choose **Load model** and wait for **Model ready**. Open **Runtime logs** if loading fails.
-5. Choose a project under **Workspace** and select **Save settings**.
+## Managed llama.cpp runtime
 
-You can also select a model in the chat footer and send a task to load it on demand. **Unload / cancel** releases the managed server. Unload before changing load settings. Closing Agenthera stops its own server.
+The managed runtime launches `llama-server` and exposes it locally to Agenthera. On Windows, use the repository's setup script to install a backend:
 
-## External server
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./setup-runtime.ps1 -Backend auto
+```
 
-Select **External server** and enter the exact **Model ID** and HTTP base URL. The default is `http://127.0.0.1:1234/v1`. Agenthera appends `/chat/completions`. Match **Model context capacity** to the server window.
+The setup script can detect NVIDIA, AMD and Intel adapters. Use **Settings → Models** to select the runtime executable, model directory and GGUF model, then load the model. Runtime logs are the authoritative place to confirm device discovery and startup errors.
 
-Set `AGENTHERA_API_KEY` in the environment before launching if required. Use a trusted local endpoint. This client supports HTTP only. Chat content, file results, review requests and any enabled image inputs go to that server. See [Approvals and privacy](https://github.com/Artithera/Agenthera/wiki/Approvals-and-Privacy).
+The model must be a compatible GGUF model. Vision capable models may also require a matching `mmproj` projector file. Agenthera can discover a compatible projector automatically when supported, or use an explicitly configured projector.
 
-## Tune performance
+## External OpenAI compatible server
 
-| Symptom | First adjustment | Tradeoff |
-| --- | --- | --- |
-| Loading exceeds GPU memory | Reduce GPU layers, then batch size | More CPU work or slower prompt processing |
-| Long conversations exceed memory | Reduce context or choose smaller K and V caches | Less history or lower cache precision |
-| Replies end before a tool finishes | Check remaining context and request a smaller edit | More rounds may be needed |
-| Slow but continuous generation | Check generation rate and model size | A longer timeout only helps during inactivity |
-| Extra round trips for small file operations | Enable batching under **Agent** for models that handle multiple calls | Independent file operations can overlap. Model generation stays sequential. |
+You can use an existing local inference server instead of the managed runtime. Configure the endpoint and model in Agenthera's model settings, and disable managed runtime usage for that connection.
 
-Both caches default to `f16`. Compressed V caches automatically request flash attention. Return to `f16` if the runtime or hardware cannot load the selected combination.
+The endpoint must support the Chat Completions request and tool calling behavior Agenthera uses. A server that can generate ordinary text is not necessarily compatible with structured tool calls. Verify the server's API base URL, model identifier, authentication requirements and tool calling support.
 
-## Defaults
+The current external inference transport is HTTP, not HTTPS. Use a trusted local endpoint or trusted network and do not send confidential project data to an endpoint you do not control or trust. See [Approvals and Privacy](Approvals-and-Privacy).
 
-| Parameter | Default |
-| --- | ---: |
-| Context tokens | 4096 |
-| GPU layers | 99 |
-| CPU threads | Half of available logical parallelism, minimum 1 |
-| Batch size | 256 |
-| Force flash attention | Off |
-| Temperature | 0.2 |
-| Top P | 0.95 |
-| Top K | 40 |
-| Min P | 0.05 |
-| Repetition penalty | 1.05 |
-| Maximum output tokens | 2048 |
-| Maximum tool rounds | 24 |
-| Parallel file tools | 4 (1 to 8) |
-| Batch multiple tool calls per response | Off |
-| Model inactivity timeout | 300 seconds of inactivity |
-| Command timeout | 300 seconds (configurable, 10 to 3600 seconds) |
+## GPU and memory tuning
 
-Under **Inference**, **Unlimited (-1)** removes the configured output cap. The remaining context still bounds each request. A model inactivity timeout applies to a stalled connection. A healthy stream can run longer.
+Inference settings expose several llama.cpp controls. Their usefulness depends on the model architecture and the backend:
 
-Sampling uses a new random seed for each request, including retries and reviews. A fixed seed between `0` and `2147483647` can help compare prompts. Providers can ignore the seed, and results can vary with runtime and context. Managed mode also sends llama.cpp specific sampling options.
+| Setting | Purpose |
+| --- | --- |
+| GPU layers | Controls how much of the model is offloaded to accelerator memory. |
+| Device selection | Selects runtime devices; an empty selection uses automatic device selection and `none` selects CPU only. |
+| Context | Sets the model context capacity. Larger context consumes more memory. |
+| Automatic fit | Lets the runtime choose a fit based on available memory and the configured margin. |
+| Expert placement | Controls placement for mixture of experts models. |
+| CPU KV | Places the key/value cache on the CPU when supported. |
+| K/V cache type | Selects cache precision or quantization. Lower precision can reduce memory use but may affect compatibility or output quality. |
+| Flash attention | Enables the backend's flash attention path when supported. |
+| Micro batch and batch | Control prompt processing and batching. Values that are too large can increase memory pressure. |
+| Prompt and generation threads | Tune CPU work for prompt evaluation and token generation. |
+| MTP | Enables supported multi token prediction/speculative decoding behavior. |
 
-**Next** · [Run a first task](https://github.com/Artithera/Agenthera/wiki/Agent-Workflow)
+Make one change at a time and compare the same model, prompt and workload. A setting that improves throughput may increase memory use or reduce compatibility. Check runtime logs after changing device, cache, projector or expert settings.
+
+## Practical tuning sequence
+
+1. Start with the runtime's automatic device selection.
+2. Load the target model and confirm the selected device in logs.
+3. Set a context size that fits available RAM and VRAM, leaving room for the operating system and desktop.
+4. Increase GPU offload only while the model loads reliably and memory headroom remains.
+5. If memory is constrained, test a smaller quantization, fewer GPU layers, CPU KV cache or a supported cache quantization.
+6. Change batching and thread counts only after establishing a stable baseline.
+
+For mixture of experts models, expert placement and expert cache settings can materially change the memory and performance profile. Do not copy settings between unrelated model architectures without testing.
+
+## Streaming presentation
+
+Agenthera exposes three chat streaming styles:
+
+- **Standard:** ordinary streamed text.
+- **Sequential:** displays token alternatives in sequence when the model provides suitable probability metadata.
+- **Convergence:** presents candidate alternatives converging toward the selected token when suitable probability metadata is available.
+
+Sequential and Convergence are presentation modes, not alternate decoding algorithms. They do not make the model generate faster or change the selected output. If compatible token probability metadata is unavailable or invalid, the experience falls back to standard streaming behavior.
+
+## Inference metrics
+
+When the server returns usable usage or timing data, Agenthera can display input and generated token counts, cached and evaluated prompt tokens, prompt evaluation time, time to first output, generation time and total request time. Some providers omit fields, so unavailable metrics are shown as unavailable rather than estimated as exact measurements.
+
+## Troubleshooting model connections
+
+See [Troubleshooting](Troubleshooting) for model loading, endpoint, context, tool calling and accelerator diagnostics.

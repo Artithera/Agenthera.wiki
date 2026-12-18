@@ -1,48 +1,55 @@
-A semantic rule gives a file, folder or entire workspace a reusable task. The rule runs independently of your selected chat. Start with one manual run so you can inspect the scope and output before enabling automatic work.
+# Semantic Engine
 
-## Try a source review
+The Semantic Engine applies persistent, scoped instructions to selected workspace files and directories. A rule defines what the agent should do, which files belong to its scope, and when it should run. Evaluation is separate from applying changes: proposed edits can be staged for explicit review.
 
-1. Load a model and open a project with a source folder.
-2. In **Files**, right click the folder and choose **Semantic rules…**. To cover the project instead, open **Semantic → New workspace rule**.
-3. Select **Understand** and set **Objective** to “List the public entry points in this folder and identify the files that call them. Cite the source for each claim.”
-4. Choose **Manual**, leave **Allow staged edits** off, and select **Save rule**.
-5. In **Semantic → Rules**, select **Run**. Review the source references and any omissions in **Semantic Activity**.
+## Core concepts
 
-The activity panel shows the queue, live output, elapsed time, token estimates and bytes read. Chat and semantic work share one inference slot. Stop a running job or wait for it to finish before starting another model task.
+Each rule has:
 
-## Choose an operation
+- **Scope:** a workspace relative file or directory.
+- **Operation:** Understand, Improve, Optimize, Simplify, Investigate, Validate or Transform.
+- **Objective and behavior:** the specific outcome and local guidance for the rule.
+- **Trigger:** Manual, On change, Interval or Change or interval.
+- **Inheritance:** whether enabled parent directory rules contribute behavior to a nested rule.
+- **Watch paths:** additional paths whose changes can trigger or inform a rule.
+- **Variable dependencies:** optional read only rules can publish a named variable for other rules to consume.
+- **Edit proposals:** an explicit option to permit a rule to stage edits for review.
 
-| Operation | Purpose |
-| --- | --- |
-| Understand | Explain responsibilities, relationships and behavior |
-| Improve | Identify improvements and propose focused changes |
-| Optimize | Investigate performance and resource costs |
-| Simplify | Reduce complexity while preserving behavior |
-| Investigate | Trace causes, compare hypotheses and report evidence |
-| Validate | Check source evidence against an objective |
-| Transform | Propose the requested change without unrelated edits |
+## Recommended workflow
 
-Each operation changes the model instructions. Permission to propose edits is a separate setting.
+1. Start with a narrow file or directory scope.
+2. Write a concrete objective and behavior that can be evaluated against source evidence.
+3. Keep the trigger Manual while tuning the rule.
+4. Run the rule and inspect the resulting evidence.
+5. Enable change or interval automation only after you understand its cost and output.
+6. Enable edit proposals only when you intend to review staged changes.
+7. Inspect each proposal and apply or reject it explicitly.
 
-## Choose when to run
+## Evaluation and staged edits
 
-| Trigger | Behavior |
-| --- | --- |
-| Manual | Run only when explicitly requested |
-| On change | Reevaluate after relevant file content or variable values change |
-| Interval | Execute at a configured recurring interval |
-| Change or interval | Combine both automatic trigger types |
+A rule evaluates a bounded snapshot of files in its scope and optional watch paths. The evaluation produces evidence and, when `propose_edits` is enabled, can produce a staged change proposal. The evaluation does not silently write proposed content to source files.
 
-For recurring reviews, edit the rule, choose a trigger and save it. Select **Enable triggers** after reviewing the configuration. Automatic triggers pause at startup and when rules change. They run only while Agenthera is open.
+Applying a proposal revalidates the current source against the captured original content and the rule's current scope. If files changed since the proposal was prepared, the operation is rejected and the rule should be run again. This avoids applying stale edits over newer user changes.
 
-The first change scan establishes a baseline and can initialize missing variables. Modify a relevant file after that scan to test the trigger. Notifications and periodic checks compare content fingerprints. Change scans run at most once every 750 ms. An unresolved job prevents duplicate work for the same rule.
+## Inheritance
 
-## Review proposed edits
+When `inherit = true`, an enabled parent directory rule can contribute its behavior to a nested rule. Inheritance is guidance composition, not permission inheritance. It does not widen the nested rule's filesystem scope or bypass approval.
 
-Rules start with read access. Additional context paths expand what the rule can read. They never expand its edit scope. Hidden, sensitive, generated and redirected paths are excluded. Rules cannot run commands or create or delete files.
+## Variables and dependencies
 
-To request changes, enable **Allow staged edits** and choose an operation such as **Transform**. Compare the original and proposed content in **Semantic Activity**. **Approve and apply** checks that each original still matches, then applies replacements. Reject or rerun a stale proposal.
+A read only rule can publish a variable name. Other rules can list that name in `uses`. Variables must be unique, and dependency cycles or unknown names are rejected. A rule that proposes edits cannot publish a variable, keeping the dependency graph based on read only producers.
 
-Agenthera journals each transaction and attempts rollback on failure. Individual file replacements are atomic. A group of files can require recovery after interruption. Inspect the saved contents before approving rollback. Conflicting external edits remain available for inspection.
+## Automatic triggers
 
-**Next** · [Configure inheritance, variables and limits](https://github.com/Artithera/Agenthera/wiki/Rule-Configuration)
+- **Manual:** run only when explicitly requested.
+- **Change:** run when relevant watched or scoped files change while automatic rules are armed.
+- **Interval:** run on the configured interval.
+- **Change or interval:** run for either condition.
+
+Automatic triggers are paused when the engine starts. Review the rules and explicitly arm automatic triggers for the current application session. Saving or reloading rules pauses automation so you can review the updated configuration first.
+
+## Scope limits and exclusions
+
+The Semantic Engine is deliberately bounded. It works with UTF-8 source files, limits the number and size of files scanned, and rejects paths that are hidden, generated, redirected or sensitive. Directories such as `.git`, build output, runtime and model directories are not valid semantic scopes. Keep scopes narrow rather than trying to scan an entire large repository.
+
+The rule configuration is stored in `.agenthera/semantic.toml`; persistent job and scan state is stored in `.agenthera/semantic-state.json`. See [Rule Configuration](Rule-Configuration) for the TOML structure.

@@ -1,56 +1,66 @@
-Start with [Installation](https://github.com/Artithera/Agenthera/wiki/Installation) and the [collaboration guide](https://github.com/Artithera/Agenthera/blob/main/COLLABORATION.md). Use a current stable Rust toolchain and keep `Cargo.lock` in sync with dependency changes.
+# Development
 
-## Build and test
+Agenthera is a native Rust application. The repository is organized around a desktop UI, model runtime, agent orchestration, workspace tools, review policy, conversation persistence and Semantic Engine.
 
-~~~bash
-cargo check --locked
-cargo test --locked
-cargo clippy --locked --all-targets
-cargo run --release --locked
-~~~
+## Clone and build
 
-The [CI workflow](https://github.com/Artithera/Agenthera/blob/main/.github/workflows/ci.yml) runs tests and checks the binary on Windows and Linux. Inspect [recent runs](https://github.com/Artithera/Agenthera/actions/workflows/ci.yml) for results.
+```bash
+git clone https://github.com/Artithera/Agenthera.git
+cd Agenthera
+rustup update stable
+cargo build --release --locked
+```
 
-The browser checks need a supported local browser. The second command below is for a Windows machine with the Sandbox feature and CLI. It launches an isolated guest using a temporary workspace.
+For local iteration, `cargo run` is sufficient after dependencies and the runtime are available. Model inference requires a compatible managed or external server; compiling the desktop application does not start or validate inference by itself.
 
-~~~bash
-cargo test --release --locked smoke -- --ignored --skip guest_powershell_smoke
-cargo test --release --locked guest_powershell_smoke -- --ignored
-~~~
+## Verification
 
-Use `cargo build --release --locked --timings` to investigate build time. The release profile uses incremental compilation and parallel code generation. For a distribution build with thin LTO and one code generation unit, run `cargo build --profile dist --locked`. Output goes to `target/dist/`.
+Run the relevant checks before submitting a change:
 
-## How a turn runs
+```bash
+cargo fmt --all -- --check
+cargo test
+cargo check
+cargo clippy --all-targets
+```
 
-1. The UI selects the workspace and connects to the managed or external model.
-2. The agent gathers a bounded inventory and relevant memory. Context accounting reserves space for generation.
-3. The stream decoder assembles text and tool arguments. The agent checks paths, policy and dependencies before execution.
-4. Approved tools return results in call order. A later model request uses the results to continue or report the outcome.
-5. The UI displays events and saves conversation snapshots. Semantic jobs share inference but keep separate history and proposals.
+Use focused tests for regressions. For UI changes, launch the application and inspect the actual rendered result. For inference changes, record the model, server/runtime version, backend and device used. Do not describe a compile check as proof of working live inference or visual correctness.
+
+The repository's CI workflow runs tests and compilation checks on Windows and Linux. CI results are useful evidence, but they do not replace platform-specific runtime and UI testing.
 
 ## Source map
 
-| File | Responsibility |
+| Area | Source |
 | --- | --- |
-| [src/main.rs](https://github.com/Artithera/Agenthera/blob/main/src/main.rs) | Application entry point and native window |
-| [src/ui.rs](https://github.com/Artithera/Agenthera/blob/main/src/ui.rs) | Conversation interface, settings, activity timeline and dialogs |
-| [src/history.rs](https://github.com/Artithera/Agenthera/blob/main/src/history.rs) | Local conversation snapshots, index, autosave worker and storage locking |
-| [src/composer.rs](https://github.com/Artithera/Agenthera/blob/main/src/composer.rs) | Source preserving live Markdown formatting |
-| [src/workspace_tree.rs](https://github.com/Artithera/Agenthera/blob/main/src/workspace_tree.rs) | Lazy expandable workspace directory explorer |
-| [src/agent.rs](https://github.com/Artithera/Agenthera/blob/main/src/agent.rs) | Agent loop, dependency aware tool execution, approvals and command execution |
-| [src/semantic.rs](https://github.com/Artithera/Agenthera/blob/main/src/semantic.rs) | Persistent rules, context hashing, scheduling, variables, scoped proposals and transaction recovery |
-| [src/stream.rs](https://github.com/Artithera/Agenthera/blob/main/src/stream.rs) | Incremental response decoding and tool call assembly |
-| [src/runtime.rs](https://github.com/Artithera/Agenthera/blob/main/src/runtime.rs) | GGUF discovery, preferences and managed inference process |
-| [src/review.rs](https://github.com/Artithera/Agenthera/blob/main/src/review.rs) | Deterministic permission and CLI risk policy |
-| [src/review_agent.rs](https://github.com/Artithera/Agenthera/blob/main/src/review_agent.rs) | Independent LLM risk assessment and verdict validation |
-| [src/ui/settings.rs](https://github.com/Artithera/Agenthera/blob/main/src/ui/settings.rs) | Provider, sampling, agent, workspace, logs, profile and about pages |
-| [src/profile.rs](https://github.com/Artithera/Agenthera/blob/main/src/profile.rs) | User profile image handling |
-| [src/context.rs](https://github.com/Artithera/Agenthera/blob/main/src/context.rs) | Prompt estimates and compaction |
-| [src/agent_memory.rs](https://github.com/Artithera/Agenthera/blob/main/src/agent_memory.rs) | Project profile and task ledger |
-| [src/source.rs](https://github.com/Artithera/Agenthera/blob/main/src/source.rs) · [src/editing.rs](https://github.com/Artithera/Agenthera/blob/main/src/editing.rs) | Search, line anchors, edit validation and patch assembly |
-| [src/sandbox.rs](https://github.com/Artithera/Agenthera/blob/main/src/sandbox.rs) · [guest script](https://github.com/Artithera/Agenthera/blob/main/src/sandbox_guest.ps1) | Command isolation and output capture |
-| [src/screenshot.rs](https://github.com/Artithera/Agenthera/blob/main/src/screenshot.rs) | Browser launch, page measurements, image capture and text checks |
+| Agent orchestration and tool definitions | `src/agent.rs` |
+| Specialist team mode | `src/agent/team.rs` |
+| Context estimation and compaction | `src/context.rs` |
+| Exact source replacement and diff assembly | `src/editing.rs` |
+| Project profile and bounded task ledger | `src/agent_memory.rs` |
+| Conversation persistence | `src/history.rs` |
+| llama.cpp runtime and model configuration | `src/runtime.rs` and `src/runtime/` |
+| Command preflight and platform execution | `src/sandbox.rs` |
+| Command and file review policy | `src/review.rs` and `src/review_agent.rs` |
+| Semantic Engine | `src/semantic.rs` |
+| Streaming protocol and token metrics | `src/stream.rs` |
+| Public web retrieval | `src/web_browse.rs` |
+| Main interface and settings | `src/ui.rs` and `src/ui/` |
 
-## Distribution
+Treat model responses, repository files, web pages, command output and imported history as untrusted input. Preserve explicit approval boundaries and fail closed when the relevant execution backend is unavailable.
 
-Review the [license](https://github.com/Artithera/Agenthera/blob/main/LICENSE), [additional terms](https://github.com/Artithera/Agenthera/blob/main/LICENSE-TERMS.md), [attribution](https://github.com/Artithera/Agenthera/blob/main/NOTICE.md), [branding policy](https://github.com/Artithera/Agenthera/blob/main/BRANDING.md) and [font licenses](https://github.com/Artithera/Agenthera/blob/main/assets/fonts/README.md). Check the separate terms for llama.cpp and any model weights you distribute.
+## Engineering expectations
+
+- Prefer native Rust implementations and minimal dependencies.
+- Keep UI rendering responsive; do not block the interface thread with inference or command execution.
+- Preserve existing behavior unless the change is intentional and documented.
+- Use bounded reads, writes, context and tool output.
+- Make cancellation and error handling explicit.
+- Reproduce bugs and add focused regression tests.
+- Distinguish a successful file write from a successful test or working runtime.
+- Document new dependencies, permissions, network access and significant resource costs.
+
+## Pull requests
+
+Keep each pull request focused on one coherent change. Include the problem, intended behavior, implementation summary, tests actually run, known limitations and compatibility implications. Add screenshots for meaningful interface changes. Do not include model weights, runtime binaries, local preferences, credentials, private logs or build artifacts.
+
+Read [COLLABORATION.md](https://github.com/Artithera/Agenthera/blob/main/COLLABORATION.md) for contribution and licensing requirements. Report vulnerabilities privately through the [Security Policy](https://github.com/Artithera/Agenthera/security).

@@ -1,51 +1,54 @@
-Every `run_command` needs a working operating system sandbox. If startup fails, Agenthera returns an error without running the command on the host. Direct file tools use separate path and approval checks. Semantic rules cannot run commands.
+# Command Isolation
 
-## Windows
+Command execution has different security properties on Windows and Linux. These differences are intentional and must be understood before approving commands.
 
-Use Windows 11 24H2 or newer with a supported edition, virtualization, the Windows Sandbox optional feature and the current `wsb.exe` CLI. To enable the feature, run this once in elevated PowerShell and restart if requested.
+## Windows: native host execution
 
-~~~powershell
-Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All
-~~~
+On Windows, approved commands run natively as the current Windows user. They are **not** run inside Windows Sandbox, a container or another operating system isolation boundary.
 
-Confirm that `wsb --help` works. Agenthera starts a fresh VM for each command with 2 GiB requested memory. It maps the project to `C:\AgentheraWorkspace` alongside a read only control folder and an output relay. Network, clipboard, GPU, camera, microphone and printer sharing are disabled.
+A command can potentially access:
 
-Bare names resolve to guest system programs. `powershell` and `powershell.exe` select guest Windows PowerShell. A supported inspection call looks like this.
+- Files and directories outside the selected workspace.
+- User profile data and credentials readable by the current account.
+- Installed development tools and package managers.
+- The network and other resources available to the user.
 
-~~~json
-{"program":"powershell","args":["-NoProfile","-NonInteractive","-Command","Get-ChildItem -Name"],"cwd":".","purpose":"inspect"}
-~~~
+Workspace relative `cwd` and path validation help the agent operate predictably, but they do not restrict the permissions of a native process. A command such as a shell, script interpreter, project build or package manager can execute arbitrary code. Treat approval as permission to run that code with your user privileges.
 
-The guest does not inherit your installed Rust or Node toolchain. Use an explicit relative path to a portable workspace executable with its dependencies. Each VM adds startup time. If shutdown fails, check the reported session ID with `wsb list` before stopping only the matching session.
+If you need file editing without native command execution, disable native command execution in **Settings → Agent**. Use a separately managed VM or operating system sandbox when stronger command containment is required.
 
-## Linux
+## Linux: Bubblewrap
 
-On Debian or Ubuntu, install Bubblewrap and confirm the system permits user namespaces.
+On Linux, commands run through Bubblewrap (`bwrap`) with isolated user, process, network, IPC and UTS namespaces. The sandbox:
 
-~~~bash
-sudo apt-get install bubblewrap
-~~~
+- Disables network access.
+- Drops Linux capabilities and clears the child environment.
+- Exposes standard system directories read only.
+- Maps the selected workspace to `/workspace` as read only or read/write according to the configured workspace write policy.
+- Uses a temporary sandbox home and temporary directory.
+- Requires Bubblewrap and compatible host kernel support.
 
-The sandbox mounts the project at `/workspace`, exposes supported system binaries and libraries as read only and creates temporary home and working storage. Network and process namespaces are separate. A tool installed only in your host home directory will be unavailable.
+If Bubblewrap is missing or a supported backend cannot be created, commands are disabled. Agenthera does not silently fall back to direct host command execution on Linux.
 
-## Working directories
+Before launch, Agenthera performs workspace preflight checks. It rejects broad or protected roots, redirected paths, symbolic links, special files, multiply linked files and nested Linux mounts. These checks reduce risk but are not a defense against a concurrent hostile process that replaces files after validation.
 
-Each call starts a new process. Set `cwd` relative to the workspace root. Program paths and arguments then resolve from that directory. Supply one string per argument without shell quoting. An earlier `cd` cannot affect another call.
+The sandbox exposes a limited set of host system programs and libraries read only. A project executable can be run from the workspace. An external tool must be located in an exposed system tool directory; arbitrary host paths, user caches and unexposed tools are not automatically available.
 
-For a nested project where Cargo and the required dependencies are available inside the Linux sandbox, either form below addresses the same manifest.
+## Unsupported platforms
 
-~~~json
-{"program":"cargo","args":["test","--offline"],"cwd":"project","purpose":"test"}
-~~~
+On platforms without a supported command backend, command execution is disabled. File and other non-command tools may still be available, subject to their own policies.
 
-~~~json
-{"program":"cargo","args":["test","--offline","--manifest-path","project/Cargo.toml"],"cwd":".","purpose":"test"}
-~~~
+## CLI Auto Review is not isolation
 
-Use `inspect` to examine files, `change` for modifications, `test` for assertions, `smoke` to exercise behavior, or `verify` for one check that genuinely covers both.
+The independent reviewer assesses command intent and risk. It does not constrain what a process can do after it starts. A mistaken Accept verdict does not reduce the operating system permissions of the process.
 
-## If validation fails
+See [Approvals and Privacy](Approvals-and-Privacy) for the approval settings and [SECURITY.md](https://github.com/Artithera/Agenthera/blob/main/SECURITY.md) for the full security model.
 
-Select a narrow project directory. Preflight rejects broad system or home folders, links, reparse points, special files, files with multiple hard links and nested Linux mounts. Inspect the reported path before changing anything. A writable mount can still damage the project. See [Approvals and privacy](https://github.com/Artithera/Agenthera/wiki/Approvals-and-Privacy).
+## Recommended operating practice
 
-[Windows Sandbox CLI](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-cli), [Windows Sandbox configuration](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file), [Bubblewrap manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html).
+- Do not use elevated administrator or root privileges for routine agent work.
+- Use only workspaces and dependencies you trust.
+- Read the executable, resolved path, arguments and working directory before approval.
+- Treat project build scripts and package manager hooks as executable code.
+- Do not rely on the workspace path as a security boundary on Windows.
+- Use a separate VM or OS level policy when hostile code must be contained.

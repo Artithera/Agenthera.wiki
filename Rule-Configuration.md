@@ -1,86 +1,91 @@
-Rules live in `.agenthera/semantic.toml` in the selected project. You can edit them through [Semantic Activity](https://github.com/Artithera/Agenthera/wiki/Semantic-Engine) or maintain the TOML in version control. Review imported rules before enabling triggers.
+# Rule Configuration
 
-## Example with a shared variable
+Semantic Engine rules are stored in `.agenthera/semantic.toml` as TOML. The file uses schema version `1` and contains a `rules` array. The UI is the recommended way to create and edit rules; this page documents the serialized structure for inspection and controlled manual editing.
 
-This example assumes a `src/` folder. The workspace rule supplies coding conventions. A second rule summarizes the source into `architecture`. A third uses that value to check consistency after changes or once an hour.
+## Example
 
-Use the complete example in an empty configuration. If you already have rules, keep the existing `version` line and merge only the new `[[rules]]` entries with unique IDs.
-
-~~~toml
+```toml
 version = 1
 
 [[rules]]
-id = "workspace-behavior"
-scope = "."
+id = "rust-maintainability"
+scope = "src"
 directory = true
 enabled = true
 inherit = true
-operation = "understand"
-objective = "Understand the project architecture."
-behavior = "Preserve existing behavior. Prefer simple, efficient Rust."
+operation = "improve"
+objective = "Identify concrete maintainability problems in the Rust source."
+behavior = "Prefer small changes. Preserve behavior. Cite the exact files and symbols supporting each finding."
 trigger = "manual"
+interval_seconds = 3600
 propose_edits = false
+watch = ["Cargo.toml"]
+variable = ""
+uses = []
 
 [[rules]]
-id = "architecture-summary"
-scope = "src"
-directory = true
+id = "crate-guidance"
+scope = "src/lib.rs"
+directory = false
 enabled = true
 inherit = true
 operation = "understand"
-objective = "Summarize module responsibilities and dependencies."
-trigger = "change"
-variable = "architecture"
-propose_edits = false
-
-[[rules]]
-id = "source-validation"
-scope = "src"
-directory = true
-enabled = true
-inherit = true
-operation = "validate"
-objective = "Identify inconsistencies with the current architecture."
-trigger = "change_or_interval"
+objective = "Explain the public crate structure and its key invariants."
+behavior = "Use source evidence. Do not propose changes."
+trigger = "manual"
 interval_seconds = 3600
-uses = ["architecture"]
 propose_edits = false
-~~~
+watch = []
+variable = "crate_overview"
+uses = []
+```
 
-Choose **Semantic → Reload TOML**. Run the summary rule first, inspect the variable and then run validation. Select **Enable triggers** when ready.
+The second rule is a read only producer because `propose_edits` is false. A consumer can refer to its variable using `uses = ["crate_overview"]`.
 
-## Field guide
+## Top level fields
 
-| Field | Meaning |
-| --- | --- |
-| `id` | Unique, nonempty rule identifier |
-| `scope` and `directory` | Workspace relative path using forward slashes. Use `.` for the root and `false` for a single file. |
-| `enabled` and `inherit` | Enable execution and inherit behavior from enabled ancestor folders in order from the root |
-| `operation` and `objective` | Choose a task and describe the evidence or result you need |
-| `behavior` | Persistent instructions. Inheritance leaves the child objective and permissions intact. |
-| `trigger` | `manual`, `change`, `interval` or `change_or_interval` |
-| `interval_seconds` | Delay for scheduled rules in seconds |
-| `watch` | Array of up to 32 additional context paths with read access only |
-| `variable` | Unique output name using ASCII letters, digits or underscores. The producer must leave `propose_edits` off. |
-| `uses` | Array of up to 32 variable names. Every producer must exist and cycles are rejected. |
-| `propose_edits` | Allows reviewable edits to existing files within scope |
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | integer | Must be `1`. |
+| `rules` | array of tables | The configured rules, each declared with `[[rules]]`. |
 
-## Resource limits
+At most 128 rules are accepted. Every rule requires a unique, nonempty `id`.
 
-| Semantic resource | Limit |
-| --- | ---: |
-| Rules per workspace | 128 |
-| Files per context scan | 512 |
-| Total content hashing per scan | 16 MiB |
-| Initial retrieved context | 24,000 bytes, with per file excerpts |
-| Individual semantic source file | 64 KiB |
-| Files per edit proposal | 16 |
-| Retained jobs | 128, subject to unresolved jobs |
-| Persistent state | 64 MiB |
-| Interval | 60 to 31,536,000 seconds |
+## Rule fields
 
-The objective and behavior fields each allow up to 8192 bytes. Narrow the scope if the initial context omits relevant source.
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | string | Unique identifier for the rule. |
+| `scope` | string | Workspace relative file or directory path. Use forward slashes. |
+| `directory` | boolean | `true` for a directory scope, `false` for a single file. |
+| `enabled` | boolean | Whether the rule is active in the configuration. |
+| `inherit` | boolean | Include enabled parent directory behavior when evaluating a nested rule. |
+| `operation` | string | One of `understand`, `improve`, `optimize`, `simplify`, `investigate`, `validate` or `transform`. |
+| `objective` | string | The rule's concrete goal. |
+| `behavior` | string | Additional instructions for how to perform the operation. |
+| `trigger` | string | `manual`, `change`, `interval` or `change_or_interval`. |
+| `interval_seconds` | integer | Interval used by interval based triggers. Default is 3600 seconds. |
+| `propose_edits` | boolean | Whether the rule may stage source edit proposals for review. |
+| `watch` | array of strings | Additional workspace relative paths to monitor and include as rule inputs. |
+| `variable` | string | Optional variable produced by this read only rule. |
+| `uses` | array of strings | Variables produced by other rules that this rule depends on. |
 
-## Keep state private
+Fields not explicitly set use the application's defaults. Keep the `version` field present so schema changes can be handled deliberately.
 
-`.agenthera/semantic-state.json` holds jobs, variables and potentially complete source snapshots. Keep this file and `.agenthera/semantic.lock` out of version control. The lock protects against simultaneous writers. After restart, review interrupted jobs and retry them explicitly.
+## Path restrictions
+
+Paths must be workspace relative and use forward slashes. Absolute paths, parent traversal, drive syntax, symbolic links and redirected paths are rejected. Hidden, generated and sensitive locations are excluded, including `.git`, `.agenthera`, `target`, `node_modules`, `vendor`, `runtime`, `models`, credentials and key material.
+
+Rules are bounded: objective and behavior strings have size limits, watch and uses lists are limited, scanned files are capped, and oversized files or scopes are rejected. Narrow a rule's scope when it exceeds these limits.
+
+## Variable validation
+
+- Variable names must contain only ASCII letters, digits and underscores.
+- Variable names must be unique.
+- Only read only rules may produce variables. A rule with `propose_edits = true` cannot publish one.
+- Every name in `uses` must be provided by a configured rule.
+- Dependency cycles are rejected.
+
+## Applying manual edits
+
+After editing `semantic.toml` directly, reload the rules in the application and review them. Reloading pauses automatic triggers. Do not hand edit `semantic-state.json`; it is application managed state and is not the rule configuration file.

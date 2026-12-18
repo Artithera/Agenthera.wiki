@@ -1,53 +1,71 @@
-Use chat for a specific task and [semantic rules](https://github.com/Artithera/Agenthera/wiki/Semantic-Engine) for recurring work. Both share the same inference slot.
+# Agent Workflow
 
-## Start with a small request
+Agenthera works best when the agent first establishes the state of a project, then makes small changes against current source, and finally verifies the result.
 
-Select a trusted project in **Settings → Workspace**. Review [approval defaults](https://github.com/Artithera/Agenthera/wiki/Approvals-and-Privacy) and save settings. Open a new chat and ask a question you can verify.
+## 1. Select a workspace
 
-> Find the entry point, read the function that initializes the app, and explain which settings it loads. Cite the files and leave the code unchanged.
+Choose a trusted project directory under **Settings → Workspace**. Treat the workspace as the agent's working context, not as an operating system security boundary. On Windows, approved commands can access paths outside it.
 
-Press **Enter** to send or **Shift + Enter** for another line. Watch the **Files** panel and expand a tool card to compare the reported answer with actual source lines. The initial inventory omits some hidden, generated and sensitive paths, so a missing entry alone cannot establish that a file is absent.
+Do not use a filesystem root, home directory or private application data directory as the project workspace. Agenthera rejects several broad or protected workspace locations during command preflight.
 
-## Make a change
+## 2. Establish context before editing
 
-Give the agent a behavior to preserve and a way to check its work. For a local HTML project, try this request.
+Start with a read only request. For example:
 
-> In index.html, change the checkout button label to “Add to cart”. Keep its click handler intact. Verify the rendered text at a width of 390 pixels and report any horizontal overflow.
+> Identify the application entry point. Explain startup flow and the modules involved. Cite the files you inspected. Do not modify anything.
 
-The agent can search for the label, read the current file and submit a targeted edit. The [tool reference](https://github.com/Artithera/Agenthera/wiki/Tool-Reference) explains the revision and line identifiers. Expand the activity to inspect the proposed arguments, review decision and actual result. A streamed preview alone does not mean the change reached disk.
+The agent can use `list_files`, `search_files` and `read_file` to find and inspect source. Ask it to distinguish confirmed behavior from assumptions and to identify the exact files relevant to the task.
 
-## Check a local web page
+## 3. Make focused edits
 
-Install Chrome, Edge or Chromium. Each preview needs approval. Only approve pages you trust. Scripts run in a fresh browser profile outside the command sandbox, and network restrictions are best effort. A temporary local server serves the page and supported assets. Pages that need a backend or remote resources may render incompletely.
+Agenthera's editing tools are designed around the current file revision:
 
-The following `screenshot` call checks a mobile viewport and crops the preview.
+- `read_file` retrieves source and revision information.
+- `apply_anchored` replaces an exact contiguous block of complete lines using the latest revision.
+- `write_file` creates a new file and missing parent directories; it is not the replacement tool for an existing file.
 
-```json
-{
-  "path": "index.html",
-  "width": 390,
-  "height": 844,
-  "scroll_y": 320,
-  "crop": { "x": 16, "y": 80, "width": 358, "height": 240 },
-  "expect_text": "Add to cart"
-}
+For existing source, ask the agent to reread the file before editing. The replacement text must match the current source exactly, including indentation and line endings. If the revision no longer matches, refresh the source rather than forcing a stale patch.
+
+Edits produce a visible diff or live preview in the conversation. Inspect the actual changes, not just the agent's description. A reported write is evidence that the file tool completed; it is not evidence that the application works.
+
+## 4. Verify the change
+
+Ask for checks appropriate to the change. Common Rust checks include:
+
+```bash
+cargo fmt --all -- --check
+cargo test
+cargo check
 ```
 
-Only `path` is required. The default viewport is 1280 × 800. The crop uses viewport pixels after scrolling. The case sensitive `expect_text` check searches rendered body text across the document, including content outside the crop. Inspect the layout measurements separately.
+For a UI change, run the application and inspect the rendered result. For HTML preview work, Agenthera's `screenshot` tool renders the page and reports layout and CSS checks. Inspect the pixels as well, including when the screenshot tool reports an error.
 
-The chat keeps up to six recent previews until restart. Text models receive measurements. To send pixels, select the matching local vision projector or enable **Send screenshot images to this vision model** for an external provider. Only the latest image goes to the next request. Chat history and workspace memory exclude the pixels.
+For a behavioral change, include a reproduction or regression test. Distinguish compilation, unit tests, runtime behavior and visual verification in the final report.
 
-## Interpret the result
+## 5. Review the final state
 
-After an interactive change, the agent needs a successful test and a smoke check of the changed behavior. Each new change resets these checks. A successful nonblank browser render with the required assets covers the smoke check. A passing text assertion also counts as a test. A command marked `verify` can cover both when it actually exercises both.
+Before accepting the work, ask the agent to:
 
-Agenthera checks exit status and the declared purpose. Inspect the command to judge coverage. If the agent answers early, it receives a reminder. Missing checks then produce an incomplete verification report. Read only requests and semantic jobs have separate behavior.
+- Summarize the files changed and why.
+- Report exact commands run and their exit status.
+- Separate successful checks from checks not run.
+- Identify limitations, assumptions and possible regressions.
+- Review the final diff and ensure no unrelated files changed.
 
-## Follow progress
+A useful closing request is:
 
-* Tool cards show arguments, line counts, output and status. Open a collapsed card to inspect earlier work. A `~` marks an estimate.
-* Reasoning appears when the provider exposes it. Ordinary JSON responses arrive together. Streaming providers can update text and arguments incrementally.
-* Expand directories in **Files** to browse the workspace. If a filesystem notification is missed, use **Settings → Workspace → Refresh workspace**.
-* **Stop** requests cancellation. An active network read may wait until the inactivity timeout. Inspect completed actions before retrying.
+> Show the final diff summary, list the checks you actually ran with their results, and identify anything still unverified. Do not claim success for checks that were not executed.
 
-**Related** · [Troubleshooting](https://github.com/Artithera/Agenthera/wiki/Troubleshooting) · [Memory and history](https://github.com/Artithera/Agenthera/wiki/Memory-and-History)
+## Team mode
+
+When enabled, Team mode can use three specialist roles:
+
+- **Strategist:** owns the overall plan, resolves tradeoffs and coordinates specialist investigation.
+- **Practicality:** evaluates feasibility, environment constraints and the smallest reliable implementation.
+- **Critic:** independently checks requirements, evidence, risks and counterexamples.
+
+Advisors provide bounded investigation and review. The lead agent remains responsible for execution and user visible actions. Team mode is most useful for consequential design decisions, unfamiliar integrations or independent verification. It adds inference work, so routine small edits usually do not need it.
+
+## Context management
+
+Agenthera estimates context usage and can compact older model context when needed. Compaction does not rewrite the visible transcript. It preserves a bounded checkpoint and recent interaction groups for subsequent model requests. A compacted summary is historical context, not proof that a file or command result is still current. Re-read relevant files before relying on old source details.

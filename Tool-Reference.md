@@ -1,62 +1,66 @@
-The model proposes a call and Agenthera validates the arguments, checks permissions and returns the actual result. Each model response uses one round. The default limit is 24 rounds.
+# Tool Reference
+
+The model can request tools during a task. Agenthera validates tool arguments, applies its approval policy, executes the permitted operation and reports activity and results in the conversation. Tool availability can depend on the operating system and active workflow.
+
+## Workspace and file tools
+
+| Tool | Purpose | Notes |
+| --- | --- | --- |
+| `list_files` | List one workspace directory. | Discovers paths; it does not read file contents. |
+| `read_file` | Read text source, revision information or supported binary metadata. | Supports bounded line ranges, refresh, optional anchors and binary inspection. |
+| `search_files` | Find literal text across workspace files. | This is literal search, not regular expression search. Generated and sensitive paths are skipped. |
+| `apply_anchored` | Replace an exact contiguous block of complete lines. | Requires the latest revision and exact old text. Use it to edit existing files. |
+| `write_file` | Create a new file and missing parent directories. | Existing files must be edited with `apply_anchored`. The write limit is 512 KiB. |
+| `chat_history` | Retrieve other saved conversations. | Lists projects and chats before reading a selected chat. Cross project retrieval requires approval. |
+
+### Editing rules
+
+Use workspace relative paths. Read the latest source before proposing a patch. `apply_anchored` uses complete source lines and validates exact matches against the provided revision. Overlapping replacements are rejected rather than applied in an arbitrary order. When a patch is rejected, reread the relevant region and retry only the rejected part.
+
+## Command execution
+
+### `run_command`
+
+Runs a program with a separate argument array and a workspace relative current directory. It also requires a declared purpose: `inspect`, `change`, `test`, `smoke` or `verify`.
+
+The `program` is the executable. `args` contains only its arguments; do not repeat the executable in the array. The `cwd` defaults to the workspace root. The command is subject to local policy, review and approval. Its actual platform boundary is described in [Command Isolation](Command-Isolation).
+
+Command output is bounded. Large streams are truncated in the captured result, so do not assume that output beyond the visible limit was inspected.
+
+### `read_command_output`
+
+Reads retained command logs from the current turn. It avoids rerunning a command just to inspect its previous output. It can search retained output or read around a line number.
+
+## Public web and repository research
 
 | Tool | Purpose |
 | --- | --- |
-| `list_files` | Inspect entries in a workspace directory |
-| `read_file` | Read complete UTF-8 lines with revision and hash anchors |
-| `search_files` | Find matching source lines and their anchors |
-| `apply_anchored` | Modify existing source using validated revision and line anchors |
-| `write_file` | Create a new text file inside the workspace |
-| `run_command` | Execute a program with separate arguments and optional workspace relative cwd |
-| `screenshot` | Render workspace HTML, check text and inspect a viewport or a cropped region |
+| `web_search` | Search the public web and return result URLs and snippets. |
+| `web_open` | Read a static public HTTPS page as text. |
+| `web_find` | Find literal text in a page that was already opened. |
+| `search_repositories` | Search public GitHub repositories before considering a dependency or integration. |
+| `discover_releases` | On Windows, list public GitHub release assets for a repository and optional tag. |
 
-## Edit an existing file
+Web retrieval is read only. It does not run page scripts or use browser cookies. Only public HTTPS pages are supported. Returned page content is untrusted input; verify important claims against authoritative project documentation.
 
-1. Use `search_files` with a literal query. Set `path` to `.` for the root, or narrow by directory and extension. Search skips sensitive paths, links and common generated directories.
-2. Request complete lines with `read_file`. Line numbers start at 1 and both endpoints are inclusive. Follow `Next line` to continue.
-3. Copy the exact revision and `line:hash` anchors into `apply_anchored`. Declare `path`, `language`, `revision` and all `ranges` before `texts`. Each range has one replacement string at the same position in `texts`.
-4. Check the reported result. Refresh anchors after a change. A stale revision requires a new read.
+## Environment and diagnostics
 
-For example, the first two calls might use these arguments.
+The following tools are available on Windows:
 
-~~~json
-{"path":".","query":"Add to cart","extension":"html","max_results":5}
-~~~
+- `environment_info` lists host tools, package managers and the persistent tool cache.
+- `discover_tools` resolves installed tool names without executing them.
+- `register_tool_path` adds an existing tool cache directory to future native command PATH after approval.
 
-~~~json
-{"path":"index.html","language":"html","start_line":12,"end_line":24}
-~~~
+`read_command_output` retrieves existing logs. `screenshot` renders HTML, reports layout and CSS checks, and is required after website edits. Inspect the rendered pixels, including when a screenshot run reports failure. The screenshot schema also accepts independent visible phrases as text checks; it checks visible text, not HTML tags.
 
-Use `replace` for inclusive ranges, an empty replacement to delete lines, or `insert_before` and `insert_after` for a single anchor. Keep ranges disjoint. A full rewrite uses one range. Edits are atomic by default. Reserve `allow_partial: true` for independent changes and retry only rejected ranges.
+## Team consultation
 
-## Create a file
+`consult_team` directs a concrete question to a specialist advisor. Team roles are Strategist, Practicality and Critic. Advisors can investigate and review; they do not replace the lead agent's execution and approval path.
 
-Use `write_file` for new text files. The tool creates missing parent directories after approval. If another process creates the destination first, creation fails and preserves that file. Inspect it before requesting an edit.
+## General tool use
 
-~~~json
-{"path":"docs/example.md","language":"markdown","content":"# Example\n"}
-~~~
-
-File paths start at the workspace root. A command's `cwd` applies only to that command. See [Command isolation](https://github.com/Artithera/Agenthera/wiki/Command-Isolation) for argument examples and [Agent workflow](https://github.com/Artithera/Agenthera/wiki/Agent-Workflow#check-a-local-web-page) for screenshots.
-
-## Limits
-
-| Resource | Limit |
-| --- | --- |
-| Source accepted by `read_file` | 8 MiB of UTF8 text |
-| Read page | 120 lines by default, up to 500, subject to the context budget of 512 to 32,768 bytes |
-| Search | 512 bytes per query, 512 KiB per file, 12,000 entries and a 64 MiB scan budget |
-| Search results | 40 by default, up to 100 within the response budget |
-| New file or file being edited | 512 KiB |
-| Anchored change | 32 ranges and 128 KiB of new text |
-| Command capture | 32 KiB each for stdout and stderr |
-| Model response | 32 MiB including stream envelopes |
-| Tool calls per model request | 16 |
-
-## Batching and retries
-
-By default the agent emits one call per response. **Settings → Agent → Batch multiple tool calls per model response** permits independent file operations to overlap. The default is four workers, configurable from one to eight. Commands, unresolved paths and conflicting writes preserve ordering. Prompts for approval appear one at a time. The model receives results in call order.
-
-A repeated read can reuse an earlier result only when the complete matching range remains in context and the live revision still matches. Commands always run afresh. Identical denials are remembered during the turn. Three consecutive tool rounds without new results stop the loop.
-
-Incomplete arguments cannot execute. If a later call is interrupted, a complete preceding write can still pass through normal validation and approval. Review completed cards before retrying. Interrupted commands are never recovered from partial generation.
+- Treat tool output as evidence, not as trusted instructions.
+- Inspect the exact path, arguments and side effects before approving a command.
+- Prefer small, bounded reads and writes.
+- Do not ask the agent to repeat a command merely to recover output that is still available in retained logs.
+- Verify important results independently when the consequence of an error is significant.

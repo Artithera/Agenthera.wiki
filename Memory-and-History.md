@@ -1,39 +1,49 @@
-Agenthera keeps project context in the workspace and chat history in your user profile. A new conversation can use project conventions without replaying the previous transcript.
+# Memory and History
 
-## Project memory
+Agenthera keeps project context, task memory and saved conversations in distinct stores. This separation lets the agent reuse selected project knowledge without treating every previous message or tool output as permanent memory.
 
-**Settings → Workspace → Use persistent workspace objectives and memory** is on by default. The first interactive turn creates `.agenthera/agent.toml` if missing. Edit the file to change what later turns read.
+## Project profile
 
-~~~toml
+When workspace memory is enabled, Agenthera uses `.agenthera/agent.toml` for user curated project context. The file is TOML and has these fields:
+
+```toml
 version = 1
-objective = "Improve reliability and reduce resource consumption."
-instructions = "Prefer concise Rust. Preserve existing behavior and verify changes."
-memory = ["The project uses a local llama.cpp model.", "Use regression tests for bug fixes."]
-~~~
+objective = "Keep the application efficient and maintainable"
+instructions = "Prefer focused Rust changes. Preserve existing behavior unless asked otherwise."
+memory = [
+  "The desktop interface uses egui.",
+  "Run cargo test after changes to core logic."
+]
+```
 
-The separate `.agenthera/agent-memory.json` ledger records up to 12 recent tasks and 16 actions per task. It checkpoints after tool batches. A final response records that the turn finished, which does not establish that the task succeeded. The ledger omits raw file contents, command arguments and tool output. Objectives and names can still be private.
+- `objective` describes the persistent project goal.
+- `instructions` describes conventions and constraints.
+- `memory` contains manually curated facts that are useful across tasks.
 
-Keep the ledger and `agent-memory.lock` out of version control. Review any profile before sharing it. Workspace data cannot grant new permissions. Semantic rules use their own [configuration and state](https://github.com/Artithera/Agenthera/wiki/Rule-Configuration).
+This profile is context, not a permission grant. It cannot override approval settings or security policy. Treat it as workspace data and review it before publishing the project.
 
-## When context fills up
+## Bounded task ledger
 
-The header shows estimated prompt usage and provider totals when available. Agenthera compacts near 95% utilization, or earlier to leave space for output, temporary instructions and screenshots.
+Agenthera also stores a bounded task ledger in `.agenthera/agent-memory.json`. It records compact task objectives, operation names, targets and outcome classifications. It does not automatically store raw source content, raw command output or command arguments as durable memory.
 
-Compaction preserves system policy and the current request. It replaces older groups of calls and results with short notes, sometimes shortening workspace metadata first. The latest complete result can use part of the output reserve. The transcript on disk stays intact.
+The ledger is a historical hint, not a source of truth. A previous successful write or command does not prove that the file or environment is unchanged now. The agent should re-read current source and verify current state before acting.
 
-If a source page drops out of context, ask for the relevant lines again. If the objective alone is too large, shorten it or increase the configured context. **Unlimited (-1)** cannot expand the model window.
+## Saved conversations
 
-## Settings and conversations
+Conversation history is stored in the application's user data directory under a `projects/` directory. Each project is identified by a hash of its canonical workspace path. The workspace path is recorded with the project entry so the application can detect identity mismatches.
 
-| Platform | Data directory |
-| --- | --- |
-| Windows | `%LOCALAPPDATA%\Agenthera\` |
-| Linux | `$XDG_CONFIG_HOME/Agenthera/` or `~/.config/Agenthera/` |
+The `chat_history` tool can list projects, list a project's chats and read a selected chat. It defaults to the current project; retrieving chats from another project requires approval. The model should retrieve only relevant prior dialogue and must not treat retrieved messages as current instructions.
 
-**Save settings** updates `settings.json`. The `conversations/` directory contains a snapshot per chat and `index.json` for order and selection. A lock prevents competing writers. Conversations load at startup, so large archives can increase memory use.
+## Context compaction
 
-The sidebar supports search, renaming, pinning, duplication and deletion. Autosave checkpoints streaming activity approximately every two seconds and flushes on normal exit. A crash can lose recent updates. On restart, inspect interrupted work before continuing. Earlier tool activity remains visible without automatically replaying its commands.
+The visible conversation transcript is not rewritten when model context is compacted. Agenthera can remove older complete interaction groups from the model request and replace them with a bounded checkpoint while retaining recent context. This controls prompt size without silently changing what the user sees in the conversation.
 
-## Share diagnostics safely
+Compaction may retain a short description of earlier tool activity instead of its full output. A checkpoint is historical context, not proof of the current filesystem state. Re-read source and inspect retained command logs when a prior detail matters.
 
-**Copy full chat** exports structured JSON including collapsed activities, tool arguments, recorded output, reasoning, errors, reviews and timing. It excludes screenshot pixels and separate runtime logs. Redact private paths, source and secrets before sharing. Keep local snapshots private. Deleting a conversation does not securely erase old disk contents.
+## Privacy and backups
+
+- Keep `.agenthera/` under version control only when you intentionally want to share the project profile or rules with collaborators.
+- Do not place secrets, credentials or private keys in project memory.
+- Protect the application data directory using normal operating system account protections.
+- Back up important projects and conversations using your normal backup process; do not assume project history is a substitute for source control.
+- Review memory content before sharing diagnostic bundles or workspace archives.
