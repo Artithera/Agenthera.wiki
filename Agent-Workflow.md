@@ -1,5 +1,3 @@
-# Agent Workflow
-
 Agenthera works best when the agent first establishes the state of a project, then makes small changes against current source, and finally verifies the result.
 
 ## 1. Select a workspace

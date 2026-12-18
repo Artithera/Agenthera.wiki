@@ -1,5 +1,3 @@
-# Rule Configuration
-
 Semantic Engine rules are stored in `.agenthera/semantic.toml` as TOML. The file uses schema version `1` and contains a `rules` array. The UI is the recommended way to create and edit rules; this page documents the serialized structure for inspection and controlled manual editing.
 
 ## Example

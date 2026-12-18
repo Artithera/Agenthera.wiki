@@ -1,5 +1,3 @@
-# Models and Inference
-
 Agenthera communicates with models through an OpenAI compatible Chat Completions interface. It supports a managed `llama.cpp` runtime for local GGUF models and external compatible HTTP servers.
 
 ## Managed llama.cpp runtime

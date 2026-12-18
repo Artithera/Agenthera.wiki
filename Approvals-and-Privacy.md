@@ -1,5 +1,3 @@
-# Approvals and Privacy
-
 Agenthera's permission model separates workspace file tools, command execution, browser previews, public web retrieval and model inference. Approval in one area does not grant permission in another.
 
 ## Workspace tools

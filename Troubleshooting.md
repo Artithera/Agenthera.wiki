@@ -1,5 +1,3 @@
-# Troubleshooting
-
 This page covers common runtime, model, tool and workspace failures. Start by identifying which layer failed: desktop build, runtime startup, model loading, inference request, tool execution or visual preview.
 
 ## Agenthera does not build

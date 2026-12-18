@@ -1,5 +1,3 @@
-# Installation
-
 This page covers building Agenthera from source and preparing its inference runtime. Agenthera is a native Rust desktop application for Windows x64 and Linux.
 
 ## Requirements

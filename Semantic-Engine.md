@@ -1,5 +1,3 @@
-# Semantic Engine
-
 The Semantic Engine applies persistent, scoped instructions to selected workspace files and directories. A rule defines what the agent should do, which files belong to its scope, and when it should run. Evaluation is separate from applying changes: proposed edits can be staged for explicit review.
 
 ## Core concepts

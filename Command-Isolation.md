@@ -1,5 +1,3 @@
-# Command Isolation
-
 Command execution has different security properties on Windows and Linux. These differences are intentional and must be understood before approving commands.
 
 ## Windows: native host execution

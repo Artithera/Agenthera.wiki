@@ -1,5 +1,3 @@
-# Development
-
 Agenthera is a native Rust application. The repository is organized around a desktop UI, model runtime, agent orchestration, workspace tools, review policy, conversation persistence and Semantic Engine.
 
 ## Clone and build

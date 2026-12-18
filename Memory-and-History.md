@@ -1,5 +1,3 @@
-# Memory and History
-
 Agenthera keeps project context, task memory and saved conversations in distinct stores. This separation lets the agent reuse selected project knowledge without treating every previous message or tool output as permanent memory.
 
 ## Project profile

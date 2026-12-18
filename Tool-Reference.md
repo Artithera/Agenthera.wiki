@@ -1,5 +1,3 @@
-# Tool Reference
-
 The model can request tools during a task. Agenthera validates tool arguments, applies its approval policy, executes the permitted operation and reports activity and results in the conversation. Tool availability can depend on the operating system and active workflow.
 
 ## Workspace and file tools
@@ -38,24 +36,26 @@ Reads retained command logs from the current turn. It avoids rerunning a command
 | `web_search` | Search the public web and return result URLs and snippets. |
 | `web_open` | Read a static public HTTPS page as text. |
 | `web_find` | Find literal text in a page that was already opened. |
-| `search_repositories` | Search public GitHub repositories before considering a dependency or integration. |
+| `search_repositories` | Search public GitHub repositories before considering a dependency or integration. | Windows only. Uses the host HTTPS transport and is subject to command review and approval. It is unavailable on Linux because the command sandbox has no network access. |
 | `discover_releases` | On Windows, list public GitHub release assets for a repository and optional tag. |
 
 Web retrieval is read only. It does not run page scripts or use browser cookies. Only public HTTPS pages are supported. Returned page content is untrusted input; verify important claims against authoritative project documentation.
 
 ## Environment and diagnostics
 
-The following tools are available on Windows:
+`discover_tools` is available on Windows and Linux. It resolves bare executable names without running them. A resolved path does not verify the tool's version or architecture, and an unresolved name does not prove that the tool is absent.
+
+The following additional tools are Windows only:
 
 - `environment_info` lists host tools, package managers and the persistent tool cache.
-- `discover_tools` resolves installed tool names without executing them.
-- `register_tool_path` adds an existing tool cache directory to future native command PATH after approval.
+- `discover_releases` lists public GitHub release assets for a repository and optional tag.
+- `register_tool_path` adds an existing directory under the Agenthera tool cache to future native command PATH after approval.
 
 `read_command_output` retrieves existing logs. `screenshot` renders HTML, reports layout and CSS checks, and is required after website edits. Inspect the rendered pixels, including when a screenshot run reports failure. The screenshot schema also accepts independent visible phrases as text checks; it checks visible text, not HTML tags.
 
 ## Team consultation
 
-`consult_team` directs a concrete question to a specialist advisor. Team roles are Strategist, Practicality and Critic. Advisors can investigate and review; they do not replace the lead agent's execution and approval path.
+`consult_team` is exposed only during a normal agent turn when **Team mode** is enabled. It is not available to Semantic Engine rule runs. Call it by itself, separately from workspace tools, and provide a `member` (`Strategist`, `Practicality` or `Critic`) and a short, specific `question`. Team members can investigate and review; their advice cannot authorize actions or override the user's request. The lead agent remains responsible for execution and approval.
 
 ## General tool use
 
